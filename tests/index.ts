@@ -8,6 +8,7 @@ describe('mdeval', () => {
 	import('./specs/process-source.ts');
 	import('./specs/find-rendered-leaks.ts');
 	import('./specs/cli.ts');
+	import('./specs/watch.ts');
 	import('./specs/recipe.ts');
 	import('./specs/source-map.ts');
 	import('./specs/content-mapper.ts');
