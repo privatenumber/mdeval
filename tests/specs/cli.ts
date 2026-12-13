@@ -720,4 +720,91 @@ describe('cli', () => {
 		const result = await mdeval([filePath]);
 		expect(result.stderr).toMatch(/test\.md:2:12 `<!--mdeval` does not render as a comment on GitHub/);
 	});
+
+	test('skips writing and fails when the file changes during evaluation', async () => {
+		const markdown = [
+			'# Test',
+			'',
+			'<!--mdeval',
+			'import fs from "node:fs";',
+			'import { setTimeout as delay } from "node:timers/promises";',
+			'fs.writeFileSync("started", "");',
+			'while (!fs.existsSync("continue")) { await delay(10); }',
+			'const value = 42;',
+			'-->',
+			'',
+			'Value: <!--mdeval value-->old<!--/mdeval-->',
+			'',
+		].join('\n');
+		await using fixture = await createFixture({ 'a.md': markdown });
+
+		const run = mdeval(['a.md'], { cwd: fixture.path }).catch((error_: unknown) => error_) as Promise<{
+			exitCode: number;
+			stdout: string;
+			stderr: string;
+		}>;
+
+		const startedPath = fixture.getPath('started');
+		for (let attempt = 0; attempt < 200; attempt += 1) {
+			try {
+				await fs.access(startedPath);
+				break;
+			} catch {
+				await setTimeout(10);
+			}
+		}
+
+		const edited = `${markdown}\nuser edit\n`;
+		await fs.writeFile(fixture.getPath('a.md'), edited, 'utf8');
+		await fs.writeFile(fixture.getPath('continue'), '');
+
+		const error = await run;
+		expect(error.exitCode).toBe(1);
+		expect(error.stdout).toBe('');
+		expect(error.stderr).toContain('Error processing a.md: File changed during evaluation; skipping write to preserve newer edits');
+		expect(await fixture.readFile('a.md', 'utf8')).toBe(edited);
+	});
+
+	test('fails without recreating a file deleted during evaluation', async () => {
+		const markdown = [
+			'# Test',
+			'',
+			'<!--mdeval',
+			'import fs from "node:fs";',
+			'import { setTimeout as delay } from "node:timers/promises";',
+			'fs.writeFileSync("started", "");',
+			'while (!fs.existsSync("continue")) { await delay(10); }',
+			'const value = 42;',
+			'-->',
+			'',
+			'Value: <!--mdeval value-->old<!--/mdeval-->',
+			'',
+		].join('\n');
+		await using fixture = await createFixture({ 'a.md': markdown });
+
+		const run = mdeval(['a.md'], { cwd: fixture.path }).catch((error_: unknown) => error_) as Promise<{
+			exitCode: number;
+			stdout: string;
+			stderr: string;
+		}>;
+
+		const startedPath = fixture.getPath('started');
+		for (let attempt = 0; attempt < 200; attempt += 1) {
+			try {
+				await fs.access(startedPath);
+				break;
+			} catch {
+				await setTimeout(10);
+			}
+		}
+
+		await fs.rm(fixture.getPath('a.md'));
+		await fs.writeFile(fixture.getPath('continue'), '');
+
+		const error = await run;
+		expect(error.exitCode).toBe(1);
+		expect(error.stdout).toBe('');
+		expect(error.stderr).toContain('ENOENT');
+		await expect(fs.access(fixture.getPath('a.md'))).rejects.toThrow();
+	});
 });
