@@ -175,6 +175,9 @@ importers:
       cleye:
         specifier: ^2.3.0
         version: 2.3.0
+      node-watcher-hook:
+        specifier: github:privatenumber/node-watcher-hook#npm/develop
+        version: git+https://github.com/privatenumber/node-watcher-hook.git#9f04bf0e23e9ede753549aa4592bf3a629e0648e
       picomatch:
         specifier: ^4.0.4
         version: 4.0.4
@@ -2373,6 +2376,11 @@ packages:
 
   node-releases@2.0.36:
     resolution: {integrity: sha512-TdC8FSgHz8Mwtw9g5L4gR/Sh9XhSP/0DEkQxfEFXOpiul5IiHgHan2VhYYb6agDSfp4KuvltmGApc8HMgUrIkA==}
+
+  node-watcher-hook@git+https://github.com/privatenumber/node-watcher-hook.git#9f04bf0e23e9ede753549aa4592bf3a629e0648e:
+    resolution: {commit: 9f04bf0e23e9ede753549aa4592bf3a629e0648e, repo: https://github.com/privatenumber/node-watcher-hook.git, type: git}
+    version: 0.0.0-semantic-release
+    engines: {node: '>=18'}
 
   npm-package-arg@13.0.2:
     resolution: {integrity: sha512-IciCE3SY3uE84Ld8WZU23gAPPV9rIYod4F+rc+vJ7h7cwAJt9Vk6TVsK60ry7Uj3SRS3bqRRIGuTp9YVlk6WNA==}
@@ -5315,6 +5323,8 @@ snapshots:
       semver: 6.3.1
 
   node-releases@2.0.36: {}
+
+  node-watcher-hook@git+https://github.com/privatenumber/node-watcher-hook.git#9f04bf0e23e9ede753549aa4592bf3a629e0648e: {}
 
   npm-package-arg@13.0.2:
     dependencies:
