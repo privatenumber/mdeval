@@ -55,7 +55,8 @@ await Promise.all(files.map(async (file) => {
 		const resolvedPath = path.resolve(file);
 		// Lenient decoding is safe: evaluating the file runs the loader's strict decoder,
 		// which throws on invalid UTF-8 before anything is written
-		const source = await fs.readFile(resolvedPath, 'utf8');
+		const sourceBuffer = await fs.readFile(resolvedPath);
+		const source = sourceBuffer.toString('utf8');
 		const parsed = parseMarkdown(source);
 
 		if (isOnlyMdeval(source, parsed)) {
@@ -68,6 +69,10 @@ await Promise.all(files.map(async (file) => {
 			if (argv.flags.check) {
 				failed = true;
 			} else {
+				const currentBuffer = await fs.readFile(resolvedPath);
+				if (!currentBuffer.equals(sourceBuffer)) {
+					throw new Error('File changed during evaluation; skipping write to preserve newer edits');
+				}
 				await fs.writeFile(resolvedPath, output, 'utf8');
 			}
 			console.log(file);
