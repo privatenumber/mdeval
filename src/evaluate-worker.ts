@@ -3,6 +3,14 @@ import { evaluateFile } from './evaluate-file.ts';
 import { formatErrorLocation } from './cli/error-location.ts';
 import { findRenderedLeaks } from './find-rendered-leaks.ts';
 
+const errorMessage = (error: unknown) => {
+	try {
+		return String(error instanceof Error ? error.message : error);
+	} catch {
+		return 'Could not format the thrown value';
+	}
+};
+
 const [files] = await once(process, 'message') as [string[]];
 const results = await Promise.all(files.map(async (file) => {
 	try {
@@ -15,8 +23,8 @@ const results = await Promise.all(files.map(async (file) => {
 		return {
 			path: file,
 			location: formatErrorLocation(error, file),
-			message: error instanceof Error ? error.message : String(error),
+			message: errorMessage(error),
 		};
 	}
 }));
-process.send!(results, () => process.disconnect!());
+process.send!({ mdevalResults: results }, () => process.disconnect!());

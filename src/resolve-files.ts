@@ -4,6 +4,9 @@ import picomatch from 'picomatch';
 import { convertPathToPattern, glob, isDynamicPattern } from 'tinyglobby';
 
 const classifyArgument = async (argument: string, cwd?: string) => {
+	if (!argument) {
+		return { error: 'Expected a nonempty path or pattern' };
+	}
 	try {
 		const file = cwd && !path.isAbsolute(argument) ? path.join(cwd, argument) : argument;
 		const stat = await fs.stat(file);

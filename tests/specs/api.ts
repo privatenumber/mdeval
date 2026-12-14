@@ -17,7 +17,7 @@ describe('mdeval/api', () => {
 	});
 
 	test('uses the batch cwd and fresh imports without rewriting files or changing caller globals', async () => {
-		const source = '<!--mdeval\nimport { n } from "./data.md";\nglobalThis.fromNote = n;\n-->\n\nCount: <!--mdeval n-->0<!--/mdeval-->';
+		const source = '<!--mdeval\nimport { n } from "./data.md";\nglobalThis.fromNote = n;\nprocess.send([]);\n-->\n\nCount: <!--mdeval n-->0<!--/mdeval-->';
 		const data = (n: number) => `<!--mdeval\nexport const n = ${n};\n-->`;
 		await using fixture = await createFixture({
 			'data.md': data(1),
@@ -47,13 +47,17 @@ describe('mdeval/api', () => {
 	test('reports file errors and rejects incomplete batches even on exit zero', async () => {
 		await using fixture = await createFixture({
 			'broken.md': '<!--mdeval missing-->0<!--/mdeval-->',
+			'thrown.md': '<!--mdeval\nthrow Object.create(null);\n-->\n\n<!--mdeval 1-->1<!--/mdeval-->',
 			'exit.md': '<!--mdeval process.exit(0)-->0<!--/mdeval-->',
 		});
 		const cwd = fixture.path;
-		await assert.rejects(evaluate(['broken.md'], { cwd }), (error) => {
+		await assert.rejects(evaluate([''], { cwd }), /nonempty/);
+		await assert.rejects(evaluate(['broken.md', 'thrown.md'], { cwd }), (error) => {
 			assert.ok(error instanceof AggregateError);
 			assert.equal(error.errors[0].path, 'broken.md');
 			assert.match(error.errors[0].message, /missing/);
+			assert.equal(error.errors[1].path, 'thrown.md');
+			assert.match(error.errors[1].message, /thrown value/);
 			return true;
 		});
 		await assert.rejects(evaluate(['exit.md'], { cwd }), /did not complete/);

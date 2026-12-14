@@ -40,8 +40,10 @@ export const evaluate = async (
 		serialization: 'advanced',
 	});
 	let results: (Evaluation | EvaluationFailure)[] | undefined;
-	child.once('message', (message: (Evaluation | EvaluationFailure)[]) => {
-		results = message;
+	child.on('message', (message: { mdevalResults?: (Evaluation | EvaluationFailure)[] } | null) => {
+		if (Array.isArray(message?.mdevalResults)) {
+			results = message.mdevalResults;
+		}
 	});
 	// A failed spawn has no IPC reader. Sending early would emit a second error.
 	child.once('spawn', () => child.send(files));
