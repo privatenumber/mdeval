@@ -1,0 +1,69 @@
+{
+  "name": "mdeval",
+  "version": "0.0.0-semantic-release",
+  "description": "Evaluate JavaScript or TypeScript in markdown HTML comments and interpolate results in-place",
+  "keywords": [
+    "markdown",
+    "eval",
+    "interpolation",
+    "dynamic",
+    "readme",
+    "typescript"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "privatenumber/mdeval"
+  },
+  "author": {
+    "name": "Hiroki Osame",
+    "email": "hiroki.osame@gmail.com"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "skills"
+  ],
+  "type": "module",
+  "bin": {
+    "mdeval": "./dist/cli.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/runtime.d.mts",
+      "default": "./dist/runtime.mjs"
+    },
+    "./loader": "./dist/loader.mjs",
+    "./api": {
+      "types": "./dist/api.d.mts",
+      "default": "./dist/api.mjs"
+    }
+  },
+  "imports": {
+    "#content-mapper": "./dist/content-mapper.mjs",
+    "#evaluate-worker": "./dist/evaluate-worker.mjs"
+  },
+  "engines": {
+    "node": "^22.21.1 || >=24.11.0"
+  },
+  "dependencies": {
+    "@jridgewell/gen-mapping": "^0.3.13",
+    "@types/fs-extra": "^11.0.4",
+    "cleye": "^2.3.0",
+    "picomatch": "^4.0.4",
+    "tinyglobby": "^0.2.17",
+    "zx": "8.8.5-lite"
+  },
+  "typescript": {
+    "contentMapper": {
+      "compilerOptions": [
+        "preserveSymlinks"
+      ],
+      "exec": [
+        "node",
+        "--no-preserve-symlinks",
+        "dist/content-mapper.mjs"
+      ]
+    }
+  }
+}
