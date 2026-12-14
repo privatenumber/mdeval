@@ -43,9 +43,9 @@ export const evaluate = async (
 	child.once('message', (message: (Evaluation | EvaluationFailure)[]) => {
 		results = message;
 	});
-	const closed = once(child, 'close');
-	child.send(files);
-	const [code, signal] = await closed;
+	// A failed spawn has no IPC reader. Sending early would emit a second error.
+	child.once('spawn', () => child.send(files));
+	const [code, signal] = await once(child, 'close');
 	if (!results || code !== 0) {
 		throw new Error(`Evaluation did not complete (exit ${signal ?? code})`);
 	}

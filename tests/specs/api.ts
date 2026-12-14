@@ -57,5 +57,8 @@ describe('mdeval/api', () => {
 			return true;
 		});
 		await assert.rejects(evaluate(['exit.md'], { cwd }), /did not complete/);
+		await assert.rejects(evaluate([path.join(cwd, 'broken.md')], {
+			cwd: path.join(cwd, 'missing'),
+		}), { code: 'ENOENT' });
 	});
 });
