@@ -1,8 +1,0 @@
-var B=Object.defineProperty;var i=(o,p)=>B(o,"name",{value:p,configurable:!0});import{g as R}from"./generate-module-D7QY29yr.mjs";import{pathToFileURL as $}from"node:url";import{GenMapping as F,toEncodedMap as T,addSegment as U}from"@jridgewell/gen-mapping";const I=10,j=13,N=i(o=>o>=48&&o<=57||o>=65&&o<=90||o===95||o>=97&&o<=122||o===36,"isIdentifierCode"),W=i((o,p)=>{const g=$(o).href,f=new F({file:o}),c=[];let s="";const h=[];for(let e=p.indexOf(`
-`);e!==-1;e=p.indexOf(`
-`,e+1))h.push(e);const b=i(e=>{let n=0,t=h.length;for(;n<t;){const l=Math.floor((n+t)/2);h[l]<e?n=l+1:t=l}const u=n>0?h[n-1]:-1;return{line:n,column:e-u-1}},"positionFromOffset"),m=i(e=>{s+=e},"appendLineChunk"),S=i(()=>{c.push(s),s=""},"flushLine"),C=i((e,n)=>{const t=b(n);let u=t.line,l=t.column,L=!1,y=!1,d=0;const w=i(r=>s.length+r-d,"generatedColumn");for(let r=0;r<e.length;r+=1){const a=e.codePointAt(r),M=a===32||a>=9&&a<=j,O=N(a);!M&&(r===0||y||!L||!O)&&U(f,c.length,w(r),g,u,l),a===I?(u+=1,l=0):l+=1,L=O,y=M,a===I&&(m(e.slice(d,r)),S(),d=r+1)}d<e.length&&m(e.slice(d))},"appendSourceText"),v=i(e=>{let n=0;for(let t=e.indexOf(`
-`);t!==-1;t=e.indexOf(`
-`,n))m(e.slice(n,t)),S(),n=t+1;n<e.length&&m(e.slice(n))},"appendSyntheticText");return{appendSource:i((e,n)=>{C(e,n)},"appendSource"),appendSynthetic:i(e=>{v(e)},"appendSynthetic"),toModuleSource:i(()=>{const n=`${(s===""?c:[...c,s]).join(`
-`)}
-`,t=T(f),u=`//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(t)).toString("base64")}`;return`${n}${u}
-`},"toModuleSource")}},"createSourceBuilder"),k=i((o,p,g)=>{const f=W(p,o);for(const{text:c,sourceOffset:s}of R(o,g))s===void 0?f.appendSynthetic(c):f.appendSource(c,s);return f.toModuleSource()},"compile");export{k as c};

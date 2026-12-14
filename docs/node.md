@@ -7,41 +7,38 @@
 Use `mdeval/api` to preview changes or generate documentation in memory. Only evaluate trusted files. Scripts run with full Node.js access and can change files even when you only request a preview.
 
 ```js
-import { evaluate } from 'mdeval/api'
+import { evaluate, resolveFiles } from 'mdeval/api'
 
-const results = await evaluate(['**/*.md', '!drafts/**'], { cwd: './docs' })
-for (const { path, changed, output } of results) {
-    if (changed) {
-        console.log(path, output)
+const cwd = './docs'
+const files = await resolveFiles(['**/*.md', '!drafts/**'], { cwd })
+for (const result of await evaluate(files, { cwd })) {
+    if (result.changed) {
+        console.log(result.path, result.output)
     }
 }
 ```
 
-Pass one array of file paths, directories or glob patterns. `cwd` defaults to the current directory. It sets the base for relative paths and the working directory of the scripts. Imports resolve relative to each Markdown module. Pass all inputs together to share imports in one Node.js child process. The next call starts with a fresh module cache. Script output goes to the terminal, separately from results.
+`resolveFiles(args, { cwd })` accepts file paths, directories, and glob patterns. It returns a deduplicated array of paths, or an empty array if no files match. It checks the filesystem without reading file contents. Resolution failures reject with an `AggregateError` whose `errors` contains `Error` instances.
 
-`evaluate` returns an array in file resolution order. Each `Evaluation` contains `path` (as resolved, relative to `cwd` for relative inputs), `source`, `output`, `changed`, `onlyMdeval` (no visible content outside script blocks) and `leaks` (marker warnings for the output). The API does not write the rendered text. A glob with no matches returns an empty array.
+`evaluate(files, { cwd })` takes exact file paths. Use `resolveFiles` first when you need to expand directories or globs. Relative paths use `cwd`, which defaults to the current directory and also sets the scripts' working directory. Imports resolve relative to each Markdown module. Pass all files together to share imports in one Node.js child process. Each call starts with a fresh module cache. Script output goes to the terminal, separately from results.
 
-Missing paths and file evaluation errors reject the batch with an `AggregateError`. Its `errors` contain `Error` instances for resolution failures or `EvaluationFailure` objects with `path`, `location` and `message` for evaluation failures. A child that exits without completing the batch rejects the call even if its exit code was zero.
+`evaluate` returns results in input order. If multiple paths resolve to the same absolute path, it keeps the first spelling. Each `Evaluation` has `path`, `onlyMdeval` (a document that contains only script blocks and whitespace), and `leaks` (marker warnings for the output). If `changed` is `true`, the result includes the original `source` and rendered `output`. If `changed` is `false`, both fields are absent. The API does not write the rendered text.
+
+File evaluation failures, including missing files, reject the batch with an `AggregateError`. Its `errors` array contains `EvaluationFailure` objects with `path`, `location`, and `message`. A child that exits without completing the batch rejects the call even if its exit code was zero.
 
 ## Inspect Markdown without running it
 
 ```js
-import {
-    parse, compile, findRenderedLeaks, resolveFiles
-} from 'mdeval/api'
+import { parse, compile } from 'mdeval/api'
 
-const { files, errors } = await resolveFiles(['docs/**/*.md'])
-const source = 'Count: <!--mdeval 1 + 1-->0<!--/mdeval-->'
-const parsed = parse(source)
-console.log(parsed.markers, parsed.scriptBlocks)
-console.log(findRenderedLeaks(source))
-const moduleSource = compile(source, 'example.md', parsed)
+const document = parse('Count: <!--mdeval 1 + 1-->0<!--/mdeval-->')
+console.log(document.markers, document.scriptBlocks, document.leaks)
+console.log(compile(document, 'example.md'))
 ```
 
-- `resolveFiles(patterns, { cwd })` expands directories and globs, deduplicates paths, and reports resolution errors as strings. It does not read file contents.
-- `parse(source)` returns a `ParseResult` with script blocks and markers. Offsets are zero-based JavaScript string indexes. A `MarkdownParseError` includes the failing `offset`.
-- `compile(source, filePath, parsed?)` returns the loader's module source with an inline source map. Pass the parse result for that exact source to reuse it. The module can contain TypeScript and depends on the [loader](#import-md-files) runtime.
-- `findRenderedLeaks(source)` returns `RenderedLeak` entries with the delimiter and one-based line and column for markers that would appear as text on GitHub.
+- `parse(source)` returns a `MarkdownDocument` with `source`, `markers`, `scriptBlocks`, `onlyMdeval`, and `leaks`. Marker and script block offsets are zero-based JavaScript string indexes. A `MarkdownParseError` includes the failing `offset`.
+- `document.leaks` computes diagnostics on first access. Each `RenderedLeak` gives the delimiter and its one-based line and column where GitHub does not render it as a comment.
+- `compile(document, filePath)` returns the loader's module source with an inline source map for the supplied path. It can contain TypeScript and depends on the [loader](#import-md-files) runtime. You can compile the same document again without parsing it.
 
 ## Import `.md` files
 
