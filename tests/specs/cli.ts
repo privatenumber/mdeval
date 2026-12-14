@@ -68,7 +68,7 @@ describe('cli', () => {
 		}
 	});
 
-	test('--check reports leak locations in the unchanged file', async () => {
+	test('reports leak locations in the file left on disk in check and write modes', async () => {
 		const markdown = '# Test\n\n<!--mdeval [1,2,3].join("\\n")-->old<!--/mdeval-->\n\n`<!--mdeval x-->old<!--/mdeval-->`';
 		await using fixture = await createFixture({ 'a.md': markdown });
 		const error = await mdeval(['--check', 'a.md'], { cwd: fixture.path }).catch((error_: unknown) => error_) as {
@@ -78,6 +78,9 @@ describe('cli', () => {
 		expect(error.exitCode).toBe(1);
 		expect(error.stderr).toContain('a.md:5:2 `<!--mdeval` does not render as a comment on GitHub');
 		expect(await fixture.readFile('a.md', 'utf8')).toBe(markdown);
+		const result = await mdeval(['a.md'], { cwd: fixture.path });
+		expect(result.stderr).toContain('a.md:7:2 `<!--mdeval` does not render as a comment on GitHub');
+		expect(await fixture.readFile('a.md', 'utf8')).toBe(markdown.replace('>old<', '>1\n2\n3<'));
 	});
 
 	test('--check succeeds silently for current files', async () => {

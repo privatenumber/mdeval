@@ -8,7 +8,6 @@ import spawn from 'nano-spawn';
 import { parseMarkdown } from '../src/parse-markdown.ts';
 import { generateModule } from '../src/generate-module.ts';
 import { processSource } from '../src/process-source.ts';
-import { findRenderedLeaks } from '../src/find-rendered-leaks.ts';
 import { fixture } from './fixtures.ts';
 
 const [step, shape, size] = process.argv.slice(2);
@@ -20,9 +19,12 @@ try {
 	fs.writeFileSync(input, source);
 	const operations: Record<string, (file: string) => unknown> = {
 		parse: () => do_not_optimize(parseMarkdown(source)),
-		generate: () => do_not_optimize(generateModule(source)),
-		leaks: () => do_not_optimize(findRenderedLeaks(source)),
-		process: file => processSource(source, file).then(do_not_optimize),
+		generate: () => do_not_optimize(generateModule(parseMarkdown(source))),
+		leaks: () => do_not_optimize(parseMarkdown(source).leaks),
+		process: async (file) => {
+			const output = await processSource(parseMarkdown(source), file);
+			do_not_optimize(output.source);
+		},
 		cli: file => spawn(process.execPath, ['dist/cli.mjs', file], { stdio: 'ignore' }),
 	};
 	const operation = operations[step];

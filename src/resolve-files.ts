@@ -3,9 +3,13 @@ import path from 'node:path';
 import picomatch from 'picomatch';
 import { convertPathToPattern, glob, isDynamicPattern } from 'tinyglobby';
 
-const classifyArgument = async (argument: string) => {
+const classifyArgument = async (argument: string, cwd?: string) => {
+	if (!argument) {
+		return { error: 'Expected a nonempty path or pattern' };
+	}
 	try {
-		const stat = await fs.stat(argument);
+		const file = cwd && !path.isAbsolute(argument) ? path.join(cwd, argument) : argument;
+		const stat = await fs.stat(file);
 		if (stat.isDirectory()) {
 			const directory = argument.replace(/[\\/]$/, '') || argument;
 			return { pattern: `${convertPathToPattern(directory)}/**/*.md` };
@@ -26,14 +30,26 @@ const classifyArgument = async (argument: string) => {
 	}
 };
 
-export const resolveFiles = async (args: string[]) => {
-	const classified = await Promise.all(args.map(classifyArgument));
+export const uniqueFiles = (files: readonly string[], cwd: string): string[] => {
+	const seen = new Set<string>();
+	return files.filter((file) => {
+		const resolved = path.resolve(cwd, file);
+		if (seen.has(resolved)) {
+			return false;
+		}
+		seen.add(resolved);
+		return true;
+	});
+};
+
+export const resolveFiles = async (
+	args: readonly string[],
+	{ cwd }: { cwd?: string } = {},
+): Promise<string[]> => {
+	const classified = await Promise.all(args.map(argument => classifyArgument(argument, cwd)));
 	const errors = classified.flatMap(result => (result.error === undefined ? [] : [result.error]));
 	if (errors.length > 0) {
-		return {
-			files: [],
-			errors,
-		};
+		throw new AggregateError(errors.map(message => new Error(message)), errors.join('\n'));
 	}
 	const literals = classified.flatMap(result => (result.file === undefined ? [] : [result.file]));
 	const patterns = classified.flatMap(result => (
@@ -53,20 +69,15 @@ export const resolveFiles = async (args: string[]) => {
 		}
 	}
 	const [normalMatches, dependencyMatches] = await Promise.all([
-		normal.length > 0 ? glob([...normal, ...exclusions], { ignore: ['**/node_modules/**'] }) : [],
-		dependencies.length > 0 ? glob([...dependencies, ...exclusions]) : [],
-	]);
-	const seen = new Set<string>();
-	const files = [...literals, ...normalMatches, ...dependencyMatches].filter((file) => {
-		const resolved = path.resolve(file);
-		if (seen.has(resolved)) {
-			return false;
-		}
-		seen.add(resolved);
-		return true;
+		normal.length > 0
+			? glob([...normal, ...exclusions], {
+				cwd,
+				ignore: ['**/node_modules/**'],
+			})
+			: [],
+		dependencies.length > 0 ? glob([...dependencies, ...exclusions], { cwd }) : [],
+	]).catch((error: unknown) => {
+		throw new AggregateError([error], error instanceof Error ? error.message : String(error));
 	});
-	return {
-		files,
-		errors,
-	};
+	return uniqueFiles([...literals, ...normalMatches, ...dependencyMatches], cwd ?? '.');
 };

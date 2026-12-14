@@ -4,6 +4,7 @@ import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
 import spawn from 'nano-spawn';
 import { processSource } from '../../src/process-source.ts';
+import { parseMarkdown } from '../../src/parse-markdown.ts';
 
 const cliPath = path.resolve(import.meta.dirname, '../../dist/cli.mjs');
 
@@ -33,7 +34,8 @@ describe('marker evaluation', () => {
 	test('does not inspect a proxy prototype during marker evaluation', async () => {
 		const source = '<!--mdeval\nconst x = new Proxy({ value: 1 }, { getPrototypeOf() { throw new Error("prototype trap"); } });\n-->\n<!--mdeval x-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'a.md': source });
-		expect(await processSource(source, fixture.getPath('a.md'))).toBe(source.replace('old', '{"value":1}'));
+		const output = await processSource(parseMarkdown(source), fixture.getPath('a.md'));
+		expect(output.source).toBe(source.replace('old', '{"value":1}'));
 	});
 
 	test('a fulfilled promise value can gain a throwing then getter', async () => {
@@ -46,13 +48,15 @@ describe('marker evaluation', () => {
 	test('assimilates thenables only after all marker expressions run', async () => {
 		const source = '<!--mdeval\nlet n = 0; const x = { then(resolve) { n = 1; resolve(7); } };\n-->\n<!--mdeval x-->old<!--/mdeval-->\n<!--mdeval await Promise.resolve(2)-->old<!--/mdeval-->\n<!--mdeval n-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'a.md': source });
-		expect(await processSource(source, fixture.getPath('a.md'))).toBe(source.replace('old', '7').replace('old', '2').replace('old', '0'));
+		const output = await processSource(parseMarkdown(source), fixture.getPath('a.md'));
+		expect(output.source).toBe(source.replace('old', '7').replace('old', '2').replace('old', '0'));
 	});
 
 	test('a script binding named globalThis does not shadow promise handling', async () => {
 		const source = '<!--mdeval\nconst globalThis = "script value";\n-->\n<!--mdeval globalThis-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'a.md': source });
-		expect(await processSource(source, fixture.getPath('a.md'))).toBe(source.replace('old', 'script value'));
+		const output = await processSource(parseMarkdown(source), fixture.getPath('a.md'));
+		expect(output.source).toBe(source.replace('old', 'script value'));
 	});
 
 	test('a rejected promise with an overridden catch does not crash the CLI', async () => {
@@ -76,26 +80,29 @@ describe('marker evaluation', () => {
 	test('assimilates a marker thenable once', async () => {
 		const source = '<!--mdeval\nlet n = 0; const x = { then(resolve) { resolve(++n); } };\n-->\n<!--mdeval x-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'a.md': source });
-		expect(await processSource(source, fixture.getPath('a.md'))).toBe(source.replace('old', '1'));
+		const output = await processSource(parseMarkdown(source), fixture.getPath('a.md'));
+		expect(output.source).toBe(source.replace('old', '1'));
 	});
 
 	test('uses the global Promise when a script declares its own Promise', async () => {
 		const source = '<!--mdeval\nconst Promise = "script value";\n-->\n<!--mdeval Promise-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'a.md': source });
-		expect(await processSource(source, fixture.getPath('a.md'))).toBe(source.replace('old', 'script value'));
+		const output = await processSource(parseMarkdown(source), fixture.getPath('a.md'));
+		expect(output.source).toBe(source.replace('old', 'script value'));
 	});
 
 	test('an explicit await delays evaluation of later markers', async () => {
 		const source = '<!--mdeval\nlet state = 0;\n-->\n<!--mdeval (await Promise.resolve(), state = 42, 1)-->old<!--/mdeval-->\n<!--mdeval state-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'a.md': source });
-		expect(await processSource(source, fixture.getPath('a.md'))).toBe(source.replace('old', '1').replace('old', '42'));
+		const output = await processSource(parseMarkdown(source), fixture.getPath('a.md'));
+		expect(output.source).toBe(source.replace('old', '1').replace('old', '42'));
 	});
 
 	test('a synchronous marker throw stops later expressions', async () => {
 		const source = '<!--mdeval\nexport const state = { count: 0 };\n-->\n<!--mdeval JSON.parse("{")-->old<!--/mdeval-->\n<!--mdeval ++state.count-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'a.md': source });
 		const filePath = fixture.getPath('a.md');
-		await expect(processSource(source, filePath)).rejects.toThrow(SyntaxError);
+		await expect(processSource(parseMarkdown(source), filePath)).rejects.toThrow(SyntaxError);
 		const module = await import(pathToFileURL(filePath).href);
 		expect(module.state.count).toBe(0);
 	});
@@ -105,22 +112,24 @@ describe('marker evaluation', () => {
 		await using fixture = await createFixture({ 'a.md': source });
 		const filePath = fixture.getPath('a.md');
 		const outputs = await Promise.all([
-			processSource(source, filePath),
-			processSource(source, filePath),
+			processSource(parseMarkdown(source), filePath),
+			processSource(parseMarkdown(source), filePath),
 		]);
-		expect(outputs).toStrictEqual([source.replace('old', '1'), source.replace('old', '1')]);
+		expect(outputs.map(document => document.source)).toStrictEqual([source.replace('old', '1'), source.replace('old', '1')]);
 	});
 
 	test('returned promises do not delay evaluation of later markers', async () => {
 		const source = '<!--mdeval\nlet state = 0;\n-->\n<!--mdeval Promise.resolve().then(() => { state = 42; return 1; })-->old<!--/mdeval-->\n<!--mdeval state-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'a.md': source });
-		expect(await processSource(source, fixture.getPath('a.md'))).toBe(source.replace('old', '1').replace('old', '0'));
+		const output = await processSource(parseMarkdown(source), fixture.getPath('a.md'));
+		expect(output.source).toBe(source.replace('old', '1').replace('old', '0'));
 	});
 
 	test('marker expressions can access similarly named script bindings', async () => {
 		const source = '<!--mdeval\nconst values = 1, result = 2;\n-->\n<!--mdeval values-->old<!--/mdeval-->\n<!--mdeval result-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'a.md': source });
-		expect(await processSource(source, fixture.getPath('a.md'))).toBe(source.replace('old', '1').replace('old', '2'));
+		const output = await processSource(parseMarkdown(source), fixture.getPath('a.md'));
+		expect(output.source).toBe(source.replace('old', '1').replace('old', '2'));
 	});
 
 	test('importing markdown runs script blocks but not markers', async () => {

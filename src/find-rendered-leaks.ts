@@ -1,11 +1,11 @@
 import { findComments, type Comment } from 'gfm-comments';
-import { COMMENT_TAG, MARKER_CLOSE, isOpeningAt } from './parse-markdown.ts';
+import { COMMENT_TAG, MARKER_CLOSE, isOpeningAt } from './comment-syntax.ts';
 
-export type RenderedLeak = {
+export type RenderedLeak = Readonly<{
 	delimiter: typeof COMMENT_TAG | typeof MARKER_CLOSE;
 	line: number;
 	column: number;
-};
+}>;
 
 const delimiterPattern = /<!--(?:mdeval|\/mdeval-->)/g;
 
@@ -48,13 +48,13 @@ const createCommentLookup = (comments: Comment[]) => {
 // encodes them, and mdeval does not run them. A delimiter inside a rendered
 // comment is hidden, so it is not reported. Entity-encoded openings such as
 // `&lt;!--mdeval` are literal examples, not delimiters.
-export const findRenderedLeaks = (source: string): RenderedLeak[] => {
+export const findRenderedLeaks = (source: string, comments?: Comment[]): RenderedLeak[] => {
 	// Both delimiters contain the name
 	if (!source.includes('mdeval')) {
 		return [];
 	}
 
-	const commentAt = createCommentLookup(findComments(source));
+	const commentAt = createCommentLookup(comments ?? findComments(source));
 	const locate = createLocator(source);
 	const leaks: RenderedLeak[] = [];
 	// A leaked opening and its closing tag are one leak, such as a whole

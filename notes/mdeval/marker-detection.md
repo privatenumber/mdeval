@@ -73,6 +73,6 @@ Without this check, mdeval wrote values that its next run rejected. On Node.js 2
 
 The micromark-based parser accepted all three outputs, because it found `<!--/mdeval-->` by text, so the files stayed broken on GitHub without an error.
 
-The check costs one more `parseMarkdown` call per updated file, about 1.5 ms per MB of markers in the benchmark above. The one-marker-at-a-time search runs only when the check fails.
+The check costs one more `parseMarkdown` call per updated file, about 1.5 ms per MB of markers in the benchmark above. The parsed output supplies the output leak diagnostics. If every marker already contains its computed value, the input document still describes the result and mdeval skips the round-trip parse. The one-marker-at-a-time search runs only when the check fails.
 
 Revisit when GitHub's renderer changes, or when a marker needs a context that gfm-comments does not model.

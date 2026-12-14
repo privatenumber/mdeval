@@ -2,13 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { styleText } from 'node:util';
 import { cli } from 'cleye';
-import './loader.ts';
 import packageJson from '../package.json' with { type: 'json' };
 import { formatErrorLocation } from './cli/error-location.ts';
-import { resolveFiles } from './cli/resolve-files.ts';
-import { parseMarkdown, isOnlyMdeval } from './parse-markdown.ts';
-import { processSource } from './process-source.ts';
-import { findRenderedLeaks } from './find-rendered-leaks.ts';
+import { resolveFiles } from './resolve-files.ts';
+import { evaluateFile } from './evaluate-file.ts';
 
 // Warnings go to stderr, so color depends on stderr, not stdout
 const WARNING_PREFIX = styleText('yellow', 'Warning:', { stream: process.stderr });
@@ -26,14 +23,16 @@ const argv = cli({
 	parameters: ['<files...>'],
 });
 
-const { files, errors } = await resolveFiles(argv._.files);
-
-if (errors.length > 0) {
-	for (const error of errors) {
-		console.error(error);
+const files = await resolveFiles(argv._.files).catch((error: unknown) => {
+	if (!(error instanceof AggregateError)) {
+		throw error;
+	}
+	for (const failure of error.errors) {
+		console.error(failure instanceof Error ? failure.message : failure);
 	}
 	process.exitCode = 1;
-} else if (files.length === 0) {
+});
+if (files?.length === 0) {
 	console.error('No files matched the given patterns');
 	process.exitCode = 1;
 }
@@ -47,34 +46,25 @@ process.on('exit', () => {
 		process.exitCode = 1;
 	}
 });
-await Promise.all(files.map(async (file) => {
+await Promise.all(files?.map(async (file) => {
 	try {
-		if (path.extname(file) !== '.md') {
-			throw new Error('mdeval only processes .md files');
-		}
 		const resolvedPath = path.resolve(file);
-		// Lenient decoding is safe: evaluating the file runs the loader's strict decoder,
-		// which throws on invalid UTF-8 before anything is written
-		const source = await fs.readFile(resolvedPath, 'utf8');
-		const parsed = parseMarkdown(source);
-
-		if (isOnlyMdeval(source, parsed)) {
+		const result = await evaluateFile(resolvedPath, { check: argv.flags.check });
+		if (result.onlyMdeval) {
 			console.warn(`${WARNING_PREFIX} ${file} has no markdown content outside of mdeval blocks`);
 		}
 
-		const output = await processSource(source, resolvedPath, parsed);
-
-		if (output !== source) {
+		if (result.changed) {
 			if (argv.flags.check) {
 				failed = true;
 			} else {
-				await fs.writeFile(resolvedPath, output, 'utf8');
+				await fs.writeFile(resolvedPath, result.output, 'utf8');
 			}
 			console.log(file);
 		}
 
 		// Validate the content on disk, including in check mode where it is not rewritten.
-		for (const leak of findRenderedLeaks(argv.flags.check ? source : output)) {
+		for (const leak of result.leaks) {
 			console.warn(
 				`${WARNING_PREFIX} ${file}:${leak.line}:${leak.column} \`${leak.delimiter}\` does not render as a comment on GitHub`,
 			);
@@ -83,5 +73,5 @@ await Promise.all(files.map(async (file) => {
 		console.error(`Error processing ${formatErrorLocation(error, file)}:`, error instanceof Error ? error.message : error);
 		failed = true;
 	}
-}));
+}) ?? []);
 completed = true;

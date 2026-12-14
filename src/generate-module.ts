@@ -1,6 +1,7 @@
-import {
-	parseMarkdown, EXPORT_PREFIX, MARKER_OPEN, type ParseResult,
-} from './parse-markdown.ts';
+import { getExpressionPlan, type MarkdownDocument } from './parse-markdown.ts';
+import { MARKER_OPEN } from './comment-syntax.ts';
+
+export const EXPORT_PREFIX = '__mdeval_';
 
 type SourceChunk = {
 	text: string;
@@ -8,11 +9,8 @@ type SourceChunk = {
 };
 
 // Both execution and type checking use the same evaluate-once module.
-export const generateModule = (
-	source: string,
-	parsed: ParseResult = parseMarkdown(source),
-): SourceChunk[] => {
-	const { scriptBlocks, markers } = parsed;
+export const generateModule = (document: MarkdownDocument): SourceChunk[] => {
+	const { scriptBlocks, markers } = document;
 	const chunks: SourceChunk[] = [];
 	for (const block of scriptBlocks) {
 		chunks.push({
@@ -28,25 +26,21 @@ export const generateModule = (
 		return chunks;
 	}
 
-	const expressions = new Set<string>();
+	const variables: string[] = [];
 	chunks.push({ text: `const ${EXPORT_PREFIX}run = async () => {\n` });
-	for (const marker of markers) {
-		if (expressions.has(marker.expression)) {
-			continue;
-		}
-		const variable = `${EXPORT_PREFIX}${expressions.size}`;
+	for (const [expression, { index, start }] of getExpressionPlan(document)) {
+		const variable = `${EXPORT_PREFIX}${index}`;
 		// The leading operand makes V8 report the expression instead of the synthetic declaration.
 		chunks.push(
 			{ text: `const ${variable} = ${EXPORT_PREFIX}guard((void 0,\n` },
 			{
-				text: marker.expression,
-				sourceOffset: marker.start + MARKER_OPEN.length,
+				text: expression,
+				sourceOffset: start + MARKER_OPEN.length,
 			},
 			{ text: '\n));\n' },
 		);
-		expressions.add(marker.expression);
+		variables.push(variable);
 	}
-	const variables = Array.from(expressions, (_, index) => `${EXPORT_PREFIX}${index}`);
 	chunks.push({ text: `return [${variables.join(', ')}];\n};\nlet ${EXPORT_PREFIX}get = ${EXPORT_PREFIX}run;\nexport const ${EXPORT_PREFIX}markers = () => {\nconst ${EXPORT_PREFIX}promise = ${EXPORT_PREFIX}get();\n${EXPORT_PREFIX}get = () => ${EXPORT_PREFIX}promise;\nreturn ${EXPORT_PREFIX}promise;\n};\n` });
 	return chunks;
 };

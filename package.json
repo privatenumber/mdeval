@@ -28,10 +28,15 @@
 			"types": "./dist/runtime.d.mts",
 			"default": "./dist/runtime.mjs"
 		},
-		"./loader": "./dist/loader.mjs"
+		"./loader": "./dist/loader.mjs",
+		"./api": {
+			"types": "./dist/api.d.mts",
+			"default": "./dist/api.mjs"
+		}
 	},
 	"imports": {
-		"#content-mapper": "./dist/content-mapper.mjs"
+		"#content-mapper": "./dist/content-mapper.mjs",
+		"#evaluate-worker": "./dist/evaluate-worker.mjs"
 	},
 	"packageManager": "pnpm@12.18.0",
 	"scripts": {

@@ -1,7 +1,6 @@
 import { describe, test, expect } from 'manten';
-import {
-	parseMarkdown, MARKER_OPEN, MARKER_CLOSE, COMMENT_CLOSE,
-} from '../../src/parse-markdown.ts';
+import { parseMarkdown } from '../../src/parse-markdown.ts';
+import { MARKER_OPEN, MARKER_CLOSE, COMMENT_CLOSE } from '../../src/comment-syntax.ts';
 
 const markerContent = (
 	source: string,
@@ -304,11 +303,6 @@ describe('parseMarkdown', () => {
 		const r1 = parseMarkdown('# no markers');
 		const r2 = parseMarkdown('# also no markers');
 		expect(r1.markers).toHaveLength(0);
-		r1.markers.push({
-			expression: 'injected',
-			start: 0,
-			end: 10,
-		});
-		expect(r2.markers).toHaveLength(0);
+		expect(r1.markers).not.toBe(r2.markers);
 	});
 });

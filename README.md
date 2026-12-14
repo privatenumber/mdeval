@@ -193,7 +193,7 @@ import { contacts } from './CONTACTS.md'
 console.log(contacts)
 ```
 
-See [Node.js usage](./docs/node.md) for TypeScript scripts, running a `.md` file directly, and stack traces.
+To preview generated values in a build or editor, use the [Node.js API](./docs/node.md#evaluate-files). See [Node.js usage](./docs/node.md) for TypeScript scripts, running a `.md` file directly, and stack traces.
 
 ## Agent skill
 

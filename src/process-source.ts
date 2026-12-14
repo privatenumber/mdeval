@@ -1,13 +1,16 @@
 import { pathToFileURL } from 'node:url';
 import './loader.ts';
 import {
-	parseMarkdown, MarkdownParseError, COMMENT_TAG, MARKER_OPEN, MARKER_CLOSE,
-	COMMENT_CLOSE, EXPORT_PREFIX, buildExpressionMap, type Marker, type ParseResult,
+	parseMarkdown, MarkdownParseError, getExpressionPlan, type Marker, type MarkdownDocument,
 } from './parse-markdown.ts';
+import {
+	COMMENT_TAG, MARKER_OPEN, MARKER_CLOSE, COMMENT_CLOSE,
+} from './comment-syntax.ts';
+import { EXPORT_PREFIX } from './generate-module.ts';
 import { coerceValue } from './coerce-value.ts';
 import { handoffKey, parsedHandoffs } from './parsed-handoff.ts';
 
-const getLineEnding = (source: string, markers: Marker[]): string => {
+const getLineEnding = (source: string, markers: readonly Marker[]): string => {
 	const unchangedParts: string[] = [];
 	let cursor = 0;
 	for (const marker of markers) {
@@ -39,7 +42,7 @@ const contentRange = (marker: Marker) => {
 };
 
 // Writes `contents[i]` into marker `i`.
-const replaceContents = (source: string, markers: Marker[], contents: string[]) => {
+const replaceContents = (source: string, markers: readonly Marker[], contents: string[]) => {
 	const parts: string[] = [];
 	let cursor = 0;
 	for (const [index, marker] of markers.entries()) {
@@ -51,23 +54,23 @@ const replaceContents = (source: string, markers: Marker[], contents: string[]) 
 	return parts.join('');
 };
 
-// Whether `output` parses to the same script blocks, and to the same markers
+// Return the parsed output if it has the same script blocks and markers
 // holding `contents`, so the next run finds what this run wrote.
-const roundTrips = (
+const parseRoundTrip = (
 	output: string,
-	{ scriptBlocks, markers }: ParseResult,
+	{ scriptBlocks, markers }: MarkdownDocument,
 	contents: string[],
 ) => {
-	let reparsed: ParseResult;
+	let reparsed: MarkdownDocument;
 	try {
 		reparsed = parseMarkdown(output);
 	} catch (error) {
 		if (error instanceof MarkdownParseError) {
-			return false;
+			return undefined;
 		}
 		throw error;
 	}
-	return reparsed.scriptBlocks.length === scriptBlocks.length
+	const matches = reparsed.scriptBlocks.length === scriptBlocks.length
 		&& reparsed.scriptBlocks.every((block, index) => block.content === scriptBlocks[index].content)
 		&& reparsed.markers.length === markers.length
 		&& reparsed.markers.every((marker, index) => {
@@ -75,28 +78,24 @@ const roundTrips = (
 			return marker.expression === markers[index].expression
 				&& output.slice(contentStart, contentEnd) === contents[index];
 		});
+	return matches ? reparsed : undefined;
 };
 
 export const processSource = async (
-	source: string,
+	document: MarkdownDocument,
 	filePath: string,
-	parsed: ParseResult = parseMarkdown(source),
-): Promise<string> => {
-	const { markers } = parsed;
+): Promise<MarkdownDocument> => {
+	const { source, markers } = document;
 
 	if (markers.length === 0) {
-		return source;
+		return document;
 	}
 
 	const lineEnding = getLineEnding(source, markers);
 
 	const url = pathToFileURL(filePath).href;
 	const key = handoffKey(url);
-	const handoff = {
-		source,
-		parsed,
-	};
-	parsedHandoffs.set(key, handoff);
+	parsedHandoffs.set(key, document);
 	// Await the import directly, not through .finally() or an async helper. Each
 	// extra promise reaction lets un-awaited work in script blocks settle before
 	// the markers evaluate, which changes their values.
@@ -105,15 +104,15 @@ export const processSource = async (
 		rawValues = await import(url);
 	} finally {
 		// An overlapping call for the same file may have replaced the entry.
-		if (parsedHandoffs.get(key) === handoff) {
+		if (parsedHandoffs.get(key) === document) {
 			parsedHandoffs.delete(key);
 		}
 	}
-	const expressionMap = buildExpressionMap(markers);
+	const plan = getExpressionPlan(document);
 	const markerValues: unknown[] = await rawValues[`${EXPORT_PREFIX}markers`]();
 
 	const resolvedValues = await Promise.all(
-		Array.from(expressionMap).map(async ([expression, index]) => {
+		[...plan].map(async ([expression, { index }]) => {
 			const result = await markerValues[index];
 			if (result === null || result === undefined) {
 				throw new Error(`Expression "${expression}" evaluated to ${result}`);
@@ -128,9 +127,17 @@ export const processSource = async (
 		}),
 	);
 
-	const values = markers.map(marker => resolvedValues[expressionMap.get(marker.expression)!]);
-	const output = replaceContents(source, markers, values);
-	if (roundTrips(output, parsed, values)) {
+	const values = markers.map(marker => resolvedValues[plan.get(marker.expression)!.index]);
+	if (markers.every((marker, index) => {
+		const [start, end] = contentRange(marker);
+		const value = values[index];
+		return value.length === end - start && source.startsWith(value, start);
+	})) {
+		return document;
+	}
+
+	const output = parseRoundTrip(replaceContents(source, markers, values), document, values);
+	if (output) {
 		return output;
 	}
 
@@ -141,7 +148,7 @@ export const processSource = async (
 	const contents = markers.map(marker => source.slice(...contentRange(marker)));
 	for (const [index, marker] of markers.entries()) {
 		contents[index] = values[index];
-		if (!roundTrips(replaceContents(source, markers, contents), parsed, contents)) {
+		if (!parseRoundTrip(replaceContents(source, markers, contents), document, contents)) {
 			const hint = values[index].startsWith(lineEnding)
 				? ''
 				: ' Wrap block-level Markdown, such as a code block, in block().';
