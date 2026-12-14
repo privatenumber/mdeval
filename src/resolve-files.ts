@@ -30,14 +30,26 @@ const classifyArgument = async (argument: string, cwd?: string) => {
 	}
 };
 
-export const resolveFiles = async (args: readonly string[], { cwd }: { cwd?: string } = {}) => {
+export const uniqueFiles = (files: readonly string[], cwd: string): string[] => {
+	const seen = new Set<string>();
+	return files.filter((file) => {
+		const resolved = path.resolve(cwd, file);
+		if (seen.has(resolved)) {
+			return false;
+		}
+		seen.add(resolved);
+		return true;
+	});
+};
+
+export const resolveFiles = async (
+	args: readonly string[],
+	{ cwd }: { cwd?: string } = {},
+): Promise<string[]> => {
 	const classified = await Promise.all(args.map(argument => classifyArgument(argument, cwd)));
 	const errors = classified.flatMap(result => (result.error === undefined ? [] : [result.error]));
 	if (errors.length > 0) {
-		return {
-			files: [],
-			errors,
-		};
+		throw new AggregateError(errors.map(message => new Error(message)), errors.join('\n'));
 	}
 	const literals = classified.flatMap(result => (result.file === undefined ? [] : [result.file]));
 	const patterns = classified.flatMap(result => (
@@ -64,18 +76,8 @@ export const resolveFiles = async (args: readonly string[], { cwd }: { cwd?: str
 			})
 			: [],
 		dependencies.length > 0 ? glob([...dependencies, ...exclusions], { cwd }) : [],
-	]);
-	const seen = new Set<string>();
-	const files = [...literals, ...normalMatches, ...dependencyMatches].filter((file) => {
-		const resolved = path.resolve(cwd ?? '.', file);
-		if (seen.has(resolved)) {
-			return false;
-		}
-		seen.add(resolved);
-		return true;
+	]).catch((error: unknown) => {
+		throw new AggregateError([error], error instanceof Error ? error.message : String(error));
 	});
-	return {
-		files,
-		errors,
-	};
+	return uniqueFiles([...literals, ...normalMatches, ...dependencyMatches], cwd ?? '.');
 };

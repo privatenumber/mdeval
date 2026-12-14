@@ -2,6 +2,7 @@ import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
 import spawn from 'nano-spawn';
 import { processSource } from '../../src/process-source.ts';
+import { parseMarkdown } from '../../src/parse-markdown.ts';
 
 // Fixtures that import a relative module declare their module type. The suite also
 // runs under tsx on older Node.js, which parses an ESM `.js` file without a package
@@ -10,8 +11,8 @@ const esmPackageJson = JSON.stringify({ type: 'module' });
 
 const processMarkdown = async (source: string) => {
 	await using fixture = await createFixture({ 'test.md': source });
-	const output = await processSource(source, fixture.getPath('test.md'));
-	return output;
+	const output = await processSource(parseMarkdown(source), fixture.getPath('test.md'));
+	return output.source;
 };
 
 describe('processSource', () => {
@@ -21,13 +22,14 @@ describe('processSource', () => {
 			import { registerHooks } from 'node:module';
 			import { fileURLToPath } from 'node:url';
 			const { processSource } = await import(${JSON.stringify(new URL('../../src/process-source.ts', import.meta.url).href)});
+			const { parseMarkdown } = await import(${JSON.stringify(new URL('../../src/parse-markdown.ts', import.meta.url).href)});
 			const root = new URL('.', import.meta.url);
 			const input = new URL('0.md', root);
 			let index = 0;
 			registerHooks({ resolve(specifier, context, next) {
 				return next(specifier === input.href ? new URL(String(++index) + '.md', root).href : specifier, context);
 			} });
-			console.log(await processSource(${JSON.stringify(source)}, fileURLToPath(input)));
+			console.log((await processSource(parseMarkdown(${JSON.stringify(source)}), fileURLToPath(input))).source);
 		`;
 		await using fixture = await createFixture({
 			'0.md': source,
@@ -42,7 +44,8 @@ describe('processSource', () => {
 	test('evaluates the file on disk when it differs from the source', async () => {
 		const source = '<!--mdeval\nconst x = 1;\n-->\n<!--mdeval x-->old<!--/mdeval-->';
 		await using fixture = await createFixture({ 'test.md': source.replace('= 1', '= 22') });
-		expect(await processSource(source, fixture.getPath('test.md'))).toBe(source.replace('old', '22'));
+		const output = await processSource(parseMarkdown(source), fixture.getPath('test.md'));
+		expect(output.source).toBe(source.replace('old', '22'));
 	});
 
 	test('replaces marker with computed value', async () => {
@@ -51,10 +54,11 @@ describe('processSource', () => {
 		expect(output).toBe(source.replace('old', '2'));
 	});
 
-	test('returns source unchanged when markers are up to date', async () => {
+	test('returns the input document when markers are up to date', async () => {
 		const source = '<!--mdeval\nconst x = 1 + 1;\n-->\n\nResult: <!--mdeval x-->2<!--/mdeval-->';
-		const output = await processMarkdown(source);
-		expect(output).toBe(source);
+		await using fixture = await createFixture({ 'test.md': source });
+		const document = parseMarkdown(source);
+		expect(await processSource(document, fixture.getPath('test.md'))).toBe(document);
 	});
 
 	test('handles multiple script blocks', async () => {
@@ -141,8 +145,8 @@ describe('processSource', () => {
 			'helpers.js': helperJs,
 			'test.md': md,
 		});
-		const output = await processSource(md, fixture.getPath('test.md'));
-		expect(output).toBe(md.replace('old', 'IMPORTED:test'));
+		const output = await processSource(parseMarkdown(md), fixture.getPath('test.md'));
+		expect(output.source).toBe(md.replace('old', 'IMPORTED:test'));
 	});
 
 	test('user-imported `$` from another module shadows the global helper', async () => {
@@ -153,8 +157,8 @@ describe('processSource', () => {
 			'helpers.js': helperJs,
 			'test.md': md,
 		});
-		const output = await processSource(md, fixture.getPath('test.md'));
-		expect(output).toBe(md.replace('old', 'jQuery-from-helper'));
+		const output = await processSource(parseMarkdown(md), fixture.getPath('test.md'));
+		expect(output.source).toBe(md.replace('old', 'jQuery-from-helper'));
 	});
 
 	test('block() wraps value with newlines', async () => {
@@ -278,10 +282,10 @@ describe('processSource', () => {
 		await using fixture = await createFixture({ 'test.md': md });
 		const resolvedPath = fixture.getPath('test.md');
 		const output = await processSource(
-			await fixture.readFile('test.md', 'utf8'),
+			parseMarkdown(await fixture.readFile('test.md', 'utf8')),
 			resolvedPath,
 		);
-		expect(output).toContain(resolvedPath);
+		expect(output.source).toContain(resolvedPath);
 	});
 
 	test('runs TypeScript syntax', async () => {
@@ -306,10 +310,10 @@ describe('processSource', () => {
 			'test.md': md,
 		});
 		const output = await processSource(
-			await fixture.readFile('test.md', 'utf8'),
+			parseMarkdown(await fixture.readFile('test.md', 'utf8')),
 			fixture.getPath('test.md'),
 		);
-		expect(output).toBe(md.replace('?', '42'));
+		expect(output.source).toBe(md.replace('?', '42'));
 	});
 
 	test('imports relative .js files', async () => {
@@ -320,10 +324,10 @@ describe('processSource', () => {
 			'test.md': md,
 		});
 		const output = await processSource(
-			await fixture.readFile('test.md', 'utf8'),
+			parseMarkdown(await fixture.readFile('test.md', 'utf8')),
 			fixture.getPath('test.md'),
 		);
-		expect(output).toBe(md.replace('?', 'hello'));
+		expect(output.source).toBe(md.replace('?', 'hello'));
 	});
 
 	test('importing .md file without mdeval content resolves to empty namespace', async () => {
@@ -334,10 +338,10 @@ describe('processSource', () => {
 			'consumer.md': consumerMd,
 		});
 		const output = await processSource(
-			await fixture.readFile('consumer.md', 'utf8'),
+			parseMarkdown(await fixture.readFile('consumer.md', 'utf8')),
 			fixture.getPath('consumer.md'),
 		);
-		expect(output).toBe(consumerMd.replace('old', 'fallback'));
+		expect(output.source).toBe(consumerMd.replace('old', 'fallback'));
 	});
 
 	test('named imports against .md without exports surface a clear linker error', async () => {
@@ -349,7 +353,7 @@ describe('processSource', () => {
 		});
 		await expect(
 			processSource(
-				await fixture.readFile('consumer.md', 'utf8'),
+				parseMarkdown(await fixture.readFile('consumer.md', 'utf8')),
 				fixture.getPath('consumer.md'),
 			),
 		).rejects.toThrow(/does not provide an export named ['"]person['"]/);
@@ -363,10 +367,10 @@ describe('processSource', () => {
 			'consumer.md': consumerMd,
 		});
 		const output = await processSource(
-			await fixture.readFile('consumer.md', 'utf8'),
+			parseMarkdown(await fixture.readFile('consumer.md', 'utf8')),
 			fixture.getPath('consumer.md'),
 		);
-		expect(output).toBe(consumerMd.replace('?', 'test@1.0.0'));
+		expect(output.source).toBe(consumerMd.replace('?', 'test@1.0.0'));
 	});
 
 	test('imported .md ignores script blocks inside code fences', async () => {
@@ -389,10 +393,10 @@ describe('processSource', () => {
 			'consumer.md': consumerMd,
 		});
 		const output = await processSource(
-			await fixture.readFile('consumer.md', 'utf8'),
+			parseMarkdown(await fixture.readFile('consumer.md', 'utf8')),
 			fixture.getPath('consumer.md'),
 		);
-		expect(output).toBe(consumerMd.replace('?', 'right'));
+		expect(output.source).toBe(consumerMd.replace('?', 'right'));
 	});
 
 	test('evaluates expression markers', async () => {

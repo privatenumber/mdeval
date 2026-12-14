@@ -1,10 +1,14 @@
 import { findComments, type Comment } from 'gfm-comments';
+import {
+	COMMENT_TAG, MARKER_CLOSE, COMMENT_CLOSE, isOpeningAt,
+} from './comment-syntax.ts';
+import { findRenderedLeaks, type RenderedLeak } from './find-rendered-leaks.ts';
 
-export type Marker = {
+export type Marker = Readonly<{
 	expression: string;
 	start: number;
 	end: number;
-};
+}>;
 
 export class MarkdownParseError extends Error {
 	readonly offset: number;
@@ -15,47 +19,43 @@ export class MarkdownParseError extends Error {
 	}
 }
 
-const NAME = 'mdeval';
-export const COMMENT_TAG = `<!--${NAME}`;
-export const MARKER_OPEN = `${COMMENT_TAG} `;
-export const MARKER_CLOSE = `<!--/${NAME}-->`;
-export const EXPORT_PREFIX = `__${NAME}_`;
-export const COMMENT_CLOSE = '-->';
-
-export const buildExpressionMap = (
-	markers: Marker[],
-): Map<string, number> => {
-	const map = new Map<string, number>();
-	for (const { expression } of markers) {
-		if (!map.has(expression)) {
-			map.set(expression, map.size);
-		}
-	}
-	return map;
-};
-
-export type ScriptBlock = {
+export type ScriptBlock = Readonly<{
 	content: string;
 	contentStart: number;
 	start: number;
 	end: number;
-};
+}>;
 
-export type ParseResult = {
-	scriptBlocks: ScriptBlock[];
-	markers: Marker[];
-};
+type ExpressionPlan = Map<string, {
+	index: number;
+	start: number;
+}>;
+const expressionPlans = new WeakMap<MarkdownDocument, ExpressionPlan>();
 
-// `<!--mdeval` followed by a space, LF, or CRLF opens a marker or script block.
-// Strings like `<!--mdevalfoo` are not openings.
-export const isOpeningAt = (source: string, position: number): boolean => {
-	if (!source.startsWith(COMMENT_TAG, position)) {
-		return false;
+export type MarkdownDocument = Readonly<{
+	source: string;
+	scriptBlocks: readonly ScriptBlock[];
+	markers: readonly Marker[];
+	onlyMdeval: boolean;
+	leaks: readonly RenderedLeak[];
+}>;
+
+export const getExpressionPlan = (document: MarkdownDocument): ExpressionPlan => {
+	const existing = expressionPlans.get(document);
+	if (existing) {
+		return existing;
 	}
-	const after = source[position + COMMENT_TAG.length];
-	return after === ' '
-		|| after === '\n'
-		|| (after === '\r' && source[position + COMMENT_TAG.length + 1] === '\n');
+	const plan: ExpressionPlan = new Map();
+	for (const { expression, start } of document.markers) {
+		if (!plan.has(expression)) {
+			plan.set(expression, {
+				index: plan.size,
+				start,
+			});
+		}
+	}
+	expressionPlans.set(document, plan);
+	return plan;
 };
 
 const findNextMdevalOpening = (source: string, from: number): number => {
@@ -91,19 +91,12 @@ const findMarkerBoundary = (source: string, comments: Comment[], from: number): 
 // Script blocks (`<!--mdeval\n…-->`) and value markers
 // (`<!--mdeval expr-->value<!--/mdeval-->`) are found among the comments that
 // GitHub renders, so literal syntax examples in code are not active markers.
-export const parseMarkdown = (source: string): ParseResult => {
-	if (!source.includes(COMMENT_TAG)) {
-		return {
-			scriptBlocks: [],
-			markers: [],
-		};
-	}
-
-	const comments = findComments(source);
+export const parseMarkdown = (source: string): MarkdownDocument => {
+	const comments = source.includes(COMMENT_TAG) ? findComments(source) : undefined;
 	const scriptBlocks: ScriptBlock[] = [];
 	const markers: Marker[] = [];
 
-	for (let index = 0; index < comments.length; index += 1) {
+	for (let index = 0; comments && index < comments.length; index += 1) {
 		const { start, end, contentEnd } = comments[index];
 		if (!isOpeningAt(source, start)) {
 			continue;
@@ -175,15 +168,27 @@ export const parseMarkdown = (source: string): ParseResult => {
 		index = close;
 	}
 
+	let onlyMdeval: boolean | undefined;
+	let leaks: RenderedLeak[] | undefined;
 	return {
+		source,
 		scriptBlocks,
 		markers,
+		get onlyMdeval() {
+			onlyMdeval ??= isOnlyMdeval(source, scriptBlocks, markers);
+			return onlyMdeval;
+		},
+		get leaks() {
+			leaks ??= findRenderedLeaks(source, comments);
+			return leaks;
+		},
 	};
 };
 
-export const isOnlyMdeval = (
+const isOnlyMdeval = (
 	source: string,
-	{ scriptBlocks, markers }: ParseResult,
+	scriptBlocks: readonly ScriptBlock[],
+	markers: readonly Marker[],
 ): boolean => {
 	// Marker values render as page content, so only a file of script blocks renders nothing
 	if (scriptBlocks.length === 0 || markers.length > 0) {

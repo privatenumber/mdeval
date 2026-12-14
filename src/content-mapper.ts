@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { MappedCodeBuilder, runContentMapper } from 'ts-content-mapper';
 import { generateModule } from './generate-module.ts';
-import { MarkdownParseError, COMMENT_TAG } from './parse-markdown.ts';
+import { parseMarkdown, MarkdownParseError } from './parse-markdown.ts';
+import { COMMENT_TAG } from './comment-syntax.ts';
 import { nodeModulesPattern } from './node-modules.ts';
 
 const globalDeclarations = [
@@ -62,7 +63,7 @@ runContentMapper<Record<string, unknown>, boolean>({
 			: typescriptFormat;
 		let chunks;
 		try {
-			chunks = generateModule(content);
+			chunks = generateModule(parseMarkdown(content));
 		} catch (error) {
 			if (!(error instanceof MarkdownParseError)) {
 				throw error;

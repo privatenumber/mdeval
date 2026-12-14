@@ -2,6 +2,7 @@ import type { LoadHookSync } from 'node:module';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { compile } from './compile.ts';
+import { parseMarkdown } from './parse-markdown.ts';
 import { nodeModulesPattern } from './node-modules.ts';
 import { handoffKey, parsedHandoffs } from './parsed-handoff.ts';
 
@@ -26,13 +27,13 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
 		throw new Error(`${filePath}: not valid UTF-8`);
 	}
 	// Standalone `mdeval/loader` imports never register a hand-off; skip the realpath.
-	let parsed;
+	let document;
 	if (parsedHandoffs.size > 0) {
 		const key = handoffKey(url);
 		const handoff = parsedHandoffs.get(key);
 		parsedHandoffs.delete(key);
 		if (handoff?.source === source) {
-			parsed = handoff.parsed;
+			document = handoff;
 		}
 	}
 	return {
@@ -41,7 +42,7 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
 		// It checks the full URL, including query and fragment, for / or \ on both sides:
 		// https://github.com/nodejs/node/blob/v24.14.1/lib/internal/util.js#L562-L565
 		format: nodeModulesPattern.test(url) ? 'module' : 'module-typescript',
-		source: compile(source, filePath, parsed),
+		source: compile(document ?? parseMarkdown(source), filePath),
 		shortCircuit: true,
 	};
 };

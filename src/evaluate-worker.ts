@@ -1,7 +1,6 @@
 import { once } from 'node:events';
 import { evaluateFile } from './evaluate-file.ts';
 import { formatErrorLocation } from './cli/error-location.ts';
-import { findRenderedLeaks } from './find-rendered-leaks.ts';
 
 const errorMessage = (error: unknown) => {
 	try {
@@ -14,11 +13,7 @@ const errorMessage = (error: unknown) => {
 const [files] = await once(process, 'message') as [string[]];
 const results = await Promise.all(files.map(async (file) => {
 	try {
-		const result = await evaluateFile(file);
-		return {
-			...result,
-			leaks: findRenderedLeaks(result.output),
-		};
+		return await evaluateFile(file);
 	} catch (error) {
 		return {
 			path: file,
