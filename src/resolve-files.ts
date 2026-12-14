@@ -3,9 +3,10 @@ import path from 'node:path';
 import picomatch from 'picomatch';
 import { convertPathToPattern, glob, isDynamicPattern } from 'tinyglobby';
 
-const classifyArgument = async (argument: string) => {
+const classifyArgument = async (argument: string, cwd?: string) => {
 	try {
-		const stat = await fs.stat(argument);
+		const file = cwd && !path.isAbsolute(argument) ? path.join(cwd, argument) : argument;
+		const stat = await fs.stat(file);
 		if (stat.isDirectory()) {
 			const directory = argument.replace(/[\\/]$/, '') || argument;
 			return { pattern: `${convertPathToPattern(directory)}/**/*.md` };
@@ -26,8 +27,8 @@ const classifyArgument = async (argument: string) => {
 	}
 };
 
-export const resolveFiles = async (args: string[]) => {
-	const classified = await Promise.all(args.map(classifyArgument));
+export const resolveFiles = async (args: readonly string[], { cwd }: { cwd?: string } = {}) => {
+	const classified = await Promise.all(args.map(argument => classifyArgument(argument, cwd)));
 	const errors = classified.flatMap(result => (result.error === undefined ? [] : [result.error]));
 	if (errors.length > 0) {
 		return {
@@ -53,12 +54,17 @@ export const resolveFiles = async (args: string[]) => {
 		}
 	}
 	const [normalMatches, dependencyMatches] = await Promise.all([
-		normal.length > 0 ? glob([...normal, ...exclusions], { ignore: ['**/node_modules/**'] }) : [],
-		dependencies.length > 0 ? glob([...dependencies, ...exclusions]) : [],
+		normal.length > 0
+			? glob([...normal, ...exclusions], {
+				cwd,
+				ignore: ['**/node_modules/**'],
+			})
+			: [],
+		dependencies.length > 0 ? glob([...dependencies, ...exclusions], { cwd }) : [],
 	]);
 	const seen = new Set<string>();
 	const files = [...literals, ...normalMatches, ...dependencyMatches].filter((file) => {
-		const resolved = path.resolve(file);
+		const resolved = path.resolve(cwd ?? '.', file);
 		if (seen.has(resolved)) {
 			return false;
 		}

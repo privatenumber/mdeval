@@ -1,5 +1,11 @@
 # Performance
 
+## Batch lifetime
+
+The [Node API](../../src/api.ts) forks once per nonempty batch. [The loader](../../src/loader.ts) registers hooks and globals, and [evaluation](../../src/process-source.ts) imports modules by URL. Reusing the caller's module cache would retain old dependencies even if the entry URL changed. The [batch test](../../tests/specs/api.ts) edits an imported Markdown module between calls and checks that the second result sees the edit. Files within a batch share imports. The cost is process startup and transferring results, so pass a whole batch rather than looping over single-file calls.
+
+The [CLI](../../src/cli.ts) already has its own process. It shares [file evaluation](../../src/evaluate-file.ts) with the [API worker](../../src/evaluate-worker.ts) and writes each successful result independently. Calling the public batch API from the CLI would add a process and discard successful results when another file fails.
+
 ## Parsing an active file
 
 The CLI parses each input with [`parseMarkdown`](../../src/parse-markdown.ts) and passes the result to [`processSource`](../../src/process-source.ts). When that processing loads the file, the loader reuses the result only if its strict UTF-8 read matches the original source; it parses again if the file changed. An earlier import from another Markdown file can still parse the target separately. [`findRenderedLeaks`](../../src/find-rendered-leaks.ts) separately scans the text the CLI holds in memory with gfm-comments: the rewritten output, or the original source with `--check`. It does not reread the file. Files without markers can take fast paths and skip some of these parses.

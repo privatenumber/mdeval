@@ -2,12 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { styleText } from 'node:util';
 import { cli } from 'cleye';
-import './loader.ts';
 import packageJson from '../package.json' with { type: 'json' };
 import { formatErrorLocation } from './cli/error-location.ts';
-import { resolveFiles } from './cli/resolve-files.ts';
-import { parseMarkdown, isOnlyMdeval } from './parse-markdown.ts';
-import { processSource } from './process-source.ts';
+import { resolveFiles } from './resolve-files.ts';
+import { evaluateFile } from './evaluate-file.ts';
 import { findRenderedLeaks } from './find-rendered-leaks.ts';
 
 // Warnings go to stderr, so color depends on stderr, not stdout
@@ -49,22 +47,15 @@ process.on('exit', () => {
 });
 await Promise.all(files.map(async (file) => {
 	try {
-		if (path.extname(file) !== '.md') {
-			throw new Error('mdeval only processes .md files');
-		}
 		const resolvedPath = path.resolve(file);
-		// Lenient decoding is safe: evaluating the file runs the loader's strict decoder,
-		// which throws on invalid UTF-8 before anything is written
-		const source = await fs.readFile(resolvedPath, 'utf8');
-		const parsed = parseMarkdown(source);
-
-		if (isOnlyMdeval(source, parsed)) {
+		const {
+			source, output, changed, onlyMdeval,
+		} = await evaluateFile(resolvedPath);
+		if (onlyMdeval) {
 			console.warn(`${WARNING_PREFIX} ${file} has no markdown content outside of mdeval blocks`);
 		}
 
-		const output = await processSource(source, resolvedPath, parsed);
-
-		if (output !== source) {
+		if (changed) {
 			if (argv.flags.check) {
 				failed = true;
 			} else {
