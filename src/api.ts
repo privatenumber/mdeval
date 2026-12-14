@@ -44,9 +44,9 @@ export const evaluate = async (
 	if (!results || code !== 0) {
 		throw new Error(`Evaluation did not complete (exit ${signal ?? code})`);
 	}
-	const failures = results.filter(result => 'message' in result);
-	if (failures.length > 0) {
-		throw new AggregateError(failures, failures.map(error => `${error.location}: ${error.message}`).join('\n'));
+	if (results.every(result => 'changed' in result)) {
+		return results;
 	}
-	return results.filter(result => 'changed' in result);
+	const failures = results.filter(result => 'message' in result);
+	throw new AggregateError(failures, failures.map(error => `${error.location}: ${error.message}`).join('\n'));
 };
